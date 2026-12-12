@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         run: |
           ./android/build.ps1
-          Copy-Item android/build/*.apk cikti/
+          Copy-Item android/build/TabletEkran-*.apk cikti/
 
       - uses: actions/upload-artifact@v4
         with:
