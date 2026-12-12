@@ -1,0 +1,63 @@
+# GitHub'da derleme: Actions > Derle > Run workflow.
+# Çıktılar: tablet APK'sı ve Windows göndericisi zip'i (çalışmanın Artifacts bölümünde).
+# "surum" doluysa ve main dalındaysa ikisini birlikte yeni sürüm (Release) olarak yayınlar.
+# Not: APK her derlemede yeni geçici anahtarla imzalanır; tablete kurarken eskisini kaldırmak gerekir.
+name: Derle
+
+on:
+  workflow_dispatch:
+    inputs:
+      surum:
+        description: 'Yayınlanacak sürüm etiketi (örn. 0.4.0). Boş bırakırsan sadece derler.'
+        required: false
+        default: ''
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  derle:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Windows göndericisini derle
+        shell: pwsh
+        run: |
+          dotnet publish windows/TabletEkranGonderici.csproj -c Release -o out
+          $v = ([xml](Get-Content windows/TabletEkranGonderici.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          New-Item -ItemType Directory -Force cikti | Out-Null
+          Compress-Archive -Path out\TabletEkranGonderici.exe, out\TabletEkranGonderici.dll, out\TabletEkranGonderici.deps.json, out\TabletEkranGonderici.runtimeconfig.json -DestinationPath "cikti\TabletEkranGonderici-$v.zip"
+
+      - name: Tablet APK'sını derle
+        shell: pwsh
+        run: |
+          ./android/build.ps1
+          Copy-Item android/build/*.apk cikti/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TabletEkran
+          path: cikti/*
+          if-no-files-found: error
+
+      - name: Sürüm yayınla
+        if: inputs.surum != '' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SURUM: ${{ inputs.surum }}
+        run: |
+          v="${SURUM#v}"
+          gh release create "v$v" cikti/* --title "TabletEkran $v" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
